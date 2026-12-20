@@ -1,0 +1,13 @@
+[Unit]
+Description=BATLEXP G350 Composite USB Gadget (RNDIS + MTP)
+After=local-fs.target systemd-modules-load.service NetworkManager.service
+ConditionPathExists=/sys/class/udc/ff300000.usb
+
+[Service]
+Type=forking
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/usb-composite.sh start
+ExecStop=/usr/local/bin/usb-composite.sh stop
+
+[Install]
+WantedBy=multi-user.target
