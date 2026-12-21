@@ -68,9 +68,9 @@ start_composite() {
     echo 0x01   > bDeviceProtocol
 
     mkdir -p strings/0x409
-    echo "G350-0001" > strings/0x409/serialnumber
-    echo "BATLEXP"   > strings/0x409/manufacturer
-    echo "G350"      > strings/0x409/product
+    echo "RK3326-0001" > strings/0x409/serialnumber
+    echo "dArkOS"      > strings/0x409/manufacturer
+    echo "RK3326"      > strings/0x409/product
 
     echo 1         > os_desc/use
     echo 0xcd      > os_desc/b_vendor_code

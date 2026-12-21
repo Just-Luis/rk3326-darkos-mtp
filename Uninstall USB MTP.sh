@@ -1,5 +1,5 @@
 #!/bin/bash
-# Uninstaller for BATLEXP G350 Composite USB (MTP + RNDIS)
+# Uninstaller for RK3326 Composite USB (MTP + RNDIS)
 
 echo "Stopping and removing USB MTP + RNDIS..."
 sudo bash -c "

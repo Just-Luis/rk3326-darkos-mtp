@@ -1,5 +1,5 @@
 #!/bin/bash
-# Single-pass installer for BATLEXP G350 / R36S Composite USB (MTP + RNDIS) on dArkOS (kernel 4.4.189 aarch64)
+# Single-pass installer for RK3326 (G350 / R36S) Composite USB (MTP + RNDIS) on dArkOS (kernel 4.4.189 aarch64)
 # - Auto-detects active DTB from /boot/boot.ini (supports G350, R36S, and other RK3326 dArkOS devices)
 # - Generates host & peripheral DTBs from the stock DTB (preserving .original backup)
 # - Switches the active DTB to USB Peripheral mode
@@ -9,7 +9,7 @@
 export PATH="/usr/sbin:/sbin:/usr/bin:/bin:/usr/local/bin:$PATH"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-FILES_DIR="$SCRIPT_DIR/g350-mtp-files"
+FILES_DIR="$SCRIPT_DIR/rk3326-mtp-files"
 KVER="$(uname -r)"
 
 detect_dtb() {
