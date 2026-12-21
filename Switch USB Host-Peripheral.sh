@@ -1,10 +1,25 @@
 #!/bin/bash
-# Toggle BATLEXP G350 between USB Peripheral mode (MTP + RNDIS) and USB Host mode (OTG Wi-Fi / Controllers)
+# Toggle RK3326 (G350 / R36S) between USB Peripheral mode (MTP + RNDIS) and USB Host mode (OTG Wi-Fi / Controllers)
 export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
 
-DTB_MAIN="/boot/rk3326-g350-linux.dtb"
-DTB_PERIPH="/boot/rk3326-g350-peripheral.dtb"
-DTB_HOST="/boot/rk3326-g350-host.dtb"
+detect_dtb() {
+    local dtb_rel=""
+    if [ -f /boot/boot.ini ]; then
+        dtb_rel=$(grep -E 'dtb_loadaddr.*\.dtb' /boot/boot.ini 2>/dev/null | head -n1 | awk '{print $NF}' | tr -d '"\r')
+        if [ -z "$dtb_rel" ]; then
+            dtb_rel=$(grep -E '^[[:space:]]*setenv[[:space:]]+dtb_name' /boot/boot.ini 2>/dev/null | head -n1 | sed -E 's/.*dtb_name[[:space:]]+"?([^"[:space:]]+)"?.*/\1/' | tr -d '\r')
+        fi
+    fi
+    dtb_rel="${dtb_rel#/}"
+    if [ -n "$dtb_rel" ] && [ -f "/boot/$dtb_rel" ]; then
+        echo "/boot/$dtb_rel"
+        return 0
+    fi
+    local fallback
+    fallback=$(ls /boot/rk3326-*-linux.dtb 2>/dev/null | grep -vE '\.(original|peripheral|host)\.dtb$' | head -n1)
+    [ -n "$fallback" ] && [ -f "$fallback" ] && echo "$fallback" && return 0
+    return 1
+}
 
 if [ -z "$SSH_CONNECTION" ]; then
     for tty in /dev/tty0 /dev/tty1; do
@@ -16,7 +31,11 @@ if [ -z "$SSH_CONNECTION" ]; then
     done
 fi
 
-if [ ! -s "$DTB_PERIPH" ] || [ ! -s "$DTB_HOST" ]; then
+DTB_MAIN="$(detect_dtb || true)"
+DTB_PERIPH="${DTB_MAIN%.dtb}.peripheral.dtb"
+DTB_HOST="${DTB_MAIN%.dtb}.host.dtb"
+
+if [ -z "$DTB_MAIN" ] || [ ! -s "$DTB_PERIPH" ] || [ ! -s "$DTB_HOST" ]; then
     echo "ERROR: Run 'Install USB MTP' first to generate the Host/Peripheral DTBs."
     sleep 4
     exit 1

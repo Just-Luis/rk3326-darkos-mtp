@@ -1,6 +1,7 @@
 #!/bin/bash
-# Single-pass installer for BATLEXP G350 Composite USB (MTP + RNDIS) on dArkOS (kernel 4.4.189 aarch64)
-# - Automatically generates host & peripheral DTBs from the stock DTB (preserving .original backup)
+# Single-pass installer for BATLEXP G350 / R36S Composite USB (MTP + RNDIS) on dArkOS (kernel 4.4.189 aarch64)
+# - Auto-detects active DTB from /boot/boot.ini (supports G350, R36S, and other RK3326 dArkOS devices)
+# - Generates host & peripheral DTBs from the stock DTB (preserving .original backup)
 # - Switches the active DTB to USB Peripheral mode
 # - Installs usb_f_fs.ko, umtprd, usb-composite.sh, and enables usb-composite.service
 # - Reboots if needed so Peripheral mode + MTP are active immediately
@@ -10,10 +11,25 @@ export PATH="/usr/sbin:/sbin:/usr/bin:/bin:/usr/local/bin:$PATH"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 FILES_DIR="$SCRIPT_DIR/g350-mtp-files"
 KVER="$(uname -r)"
-DTB_MAIN="/boot/rk3326-g350-linux.dtb"
-DTB_ORIG="/boot/rk3326-g350-linux.dtb.original"
-DTB_PERIPH="/boot/rk3326-g350-peripheral.dtb"
-DTB_HOST="/boot/rk3326-g350-host.dtb"
+
+detect_dtb() {
+    local dtb_rel=""
+    if [ -f /boot/boot.ini ]; then
+        dtb_rel=$(grep -E 'dtb_loadaddr.*\.dtb' /boot/boot.ini 2>/dev/null | head -n1 | awk '{print $NF}' | tr -d '"\r')
+        if [ -z "$dtb_rel" ]; then
+            dtb_rel=$(grep -E '^[[:space:]]*setenv[[:space:]]+dtb_name' /boot/boot.ini 2>/dev/null | head -n1 | sed -E 's/.*dtb_name[[:space:]]+"?([^"[:space:]]+)"?.*/\1/' | tr -d '\r')
+        fi
+    fi
+    dtb_rel="${dtb_rel#/}"
+    if [ -n "$dtb_rel" ] && [ -f "/boot/$dtb_rel" ]; then
+        echo "/boot/$dtb_rel"
+        return 0
+    fi
+    local fallback
+    fallback=$(ls /boot/rk3326-*-linux.dtb 2>/dev/null | grep -vE '\.(original|peripheral|host)\.dtb$' | head -n1)
+    [ -n "$fallback" ] && [ -f "$fallback" ] && echo "$fallback" && return 0
+    return 1
+}
 
 if [ -z "$SSH_CONNECTION" ]; then
     for tty in /dev/tty0 /dev/tty1; do
@@ -26,7 +42,7 @@ if [ -z "$SSH_CONNECTION" ]; then
 fi
 
 echo "=========================================="
-echo " BATLEXP G350 USB MTP + RNDIS Installer"
+echo " RK3326 (G350/R36S) USB MTP Installer"
 echo "=========================================="
 
 if [ "$KVER" != "4.4.189" ]; then
@@ -41,15 +57,23 @@ if [ ! -d "$FILES_DIR" ]; then
 fi
 
 echo "[1/4] Preparing USB Peripheral & Host DTBs..."
-if [ -f "$DTB_MAIN" ]; then
+DTB_MAIN="$(detect_dtb || true)"
+if [ -n "$DTB_MAIN" ] && [ -f "$DTB_MAIN" ]; then
+    DTB_ORIG="${DTB_MAIN}.original"
+    DTB_PERIPH="${DTB_MAIN%.dtb}.peripheral.dtb"
+    DTB_HOST="${DTB_MAIN%.dtb}.host.dtb"
+    echo " -> Detected DTB: $DTB_MAIN"
+
     if [ ! -s "$DTB_ORIG" ]; then
         sudo cp "$DTB_MAIN" "$DTB_ORIG"
         sync
     fi
 
     if [ ! -s "$DTB_PERIPH" ] || [ ! -s "$DTB_HOST" ]; then
-        sudo python3 - <<'PYEOF'
-import struct, os
+        sudo python3 - "$DTB_ORIG" "$DTB_PERIPH" "$DTB_HOST" <<'PYEOF'
+import struct, sys
+
+src_path, periph_path, host_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
 class FdtNode:
     def __init__(self, name):
@@ -123,15 +147,15 @@ def find_node(node, path):
         curr = found
     return curr
 
-src = '/boot/rk3326-g350-linux.dtb.original' if os.path.exists('/boot/rk3326-g350-linux.dtb.original') else '/boot/rk3326-g350-linux.dtb'
-orig_data = open(src, 'rb').read()
-for mode, out_path in [('peripheral', '/boot/rk3326-g350-peripheral.dtb'), ('host', '/boot/rk3326-g350-host.dtb')]:
+orig_data = open(src_path, 'rb').read()
+for mode, out_path in [('peripheral', periph_path), ('host', host_path)]:
     root, memrsv = parse_fdt(orig_data)
     usb_node = find_node(root, '/usb@ff300000')
     otg_port = find_node(root, '/syscon@ff2c0000/usb2-phy@100/otg-port')
-    if usb_node and otg_port:
+    if usb_node:
         usb_node.props['dr_mode'] = mode.encode('latin1') + b'\x00'
-        otg_port.props['status'] = b'okay\x00'
+        if otg_port:
+            otg_port.props['status'] = b'okay\x00'
         open(out_path, 'wb').write(serialize_fdt(root, memrsv))
 PYEOF
         sync
@@ -143,7 +167,7 @@ PYEOF
         echo " -> Peripheral DTB applied."
     fi
 else
-    echo "WARNING: $DTB_MAIN not found; skipping DTB patching."
+    echo "WARNING: Could not detect active DTB in /boot; skipping DTB patching."
 fi
 
 echo "[2/4] Installing usb_f_fs.ko & uMTP-Responder..."
