@@ -6,6 +6,14 @@ GADGET_DIR="/sys/kernel/config/usb_gadget/g_multi"
 FFS_DIR="/dev/ffs-mtp"
 UDC_NAME="ff300000.usb"
 
+is_peripheral_mode() {
+    if [ -f /proc/device-tree/usb@ff300000/dr_mode ]; then
+        grep -aq "peripheral" /proc/device-tree/usb@ff300000/dr_mode && return 0
+        return 1
+    fi
+    [ -e "/sys/class/udc/$UDC_NAME" ]
+}
+
 stop_composite() {
     if [ -d "$GADGET_DIR" ]; then
         echo "" > "$GADGET_DIR/UDC" 2>/dev/null || true
@@ -30,9 +38,8 @@ stop_composite() {
 }
 
 start_composite() {
-    # Only run if the UDC is available (console booted in USB Peripheral mode)
-    if [ ! -e "/sys/class/udc/$UDC_NAME" ]; then
-        echo "UDC $UDC_NAME not found (console is likely in USB Host mode). Skipping."
+    if ! is_peripheral_mode || [ ! -e "/sys/class/udc/$UDC_NAME" ]; then
+        echo "Console is not in USB Peripheral mode. Skipping MTP + RNDIS."
         exit 0
     fi
 
