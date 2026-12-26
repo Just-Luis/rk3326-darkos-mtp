@@ -52,9 +52,12 @@ start_composite() {
         modprobe -r u_ether 2>/dev/null || true
     fi
 
-    modprobe libcomposite
-    modprobe usb_f_rndis
-    modprobe usb_f_fs
+    modprobe libcomposite 2>/dev/null || true
+    modprobe usb_f_rndis 2>/dev/null || true
+    modprobe usb_f_fs 2>/dev/null || true
+    if ! mountpoint -q /sys/kernel/config 2>/dev/null; then
+        mount -t configfs none /sys/kernel/config 2>/dev/null || true
+    fi
 
     mkdir -p "$GADGET_DIR"
     cd "$GADGET_DIR"

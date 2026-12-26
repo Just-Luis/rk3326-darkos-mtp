@@ -1,5 +1,5 @@
 #!/bin/bash
-# Single-pass installer for RK3326 (G350 / R36S) Composite USB (MTP + RNDIS) on dArkOS (kernel 4.4.189 aarch64)
+# Single-pass installer for RK3326 (G350 / R36S / R36H) Composite USB (MTP + RNDIS) on dArkOS (4.4.189) & DavOS (5.10)
 # - Auto-detects active DTB from /boot/boot.ini (supports G350, R36S, and other RK3326 dArkOS devices)
 # - Generates host & peripheral DTBs from the stock DTB (preserving .original backup)
 # - Switches the active DTB to USB Peripheral mode
@@ -44,11 +44,6 @@ fi
 echo "=========================================="
 echo " RK3326 (G350/R36S) USB MTP Installer"
 echo "=========================================="
-
-if [ "$KVER" != "4.4.189" ]; then
-    echo "WARNING: Expected kernel 4.4.189, found $KVER."
-    echo "usb_f_fs.ko may not load on a different kernel."
-fi
 
 if [ ! -d "$FILES_DIR" ]; then
     echo "ERROR: Missing folder $FILES_DIR"
@@ -170,15 +165,20 @@ else
     echo "WARNING: Could not detect active DTB in /boot; skipping DTB patching."
 fi
 
-echo "[2/4] Installing usb_f_fs.ko & uMTP-Responder..."
+echo "[2/4] Installing uMTP-Responder & kernel support..."
 sudo bash -c "
 set -e
 mkdir -p /etc/umtprd
-mkdir -p /lib/modules/$KVER/kernel/drivers/usb/gadget/function
 
-cp '$FILES_DIR/usb_f_fs.ko' '/lib/modules/$KVER/kernel/drivers/usb/gadget/function/usb_f_fs.ko'
-chown root:root '/lib/modules/$KVER/kernel/drivers/usb/gadget/function/usb_f_fs.ko'
-chmod 644 '/lib/modules/$KVER/kernel/drivers/usb/gadget/function/usb_f_fs.ko'
+if [ '$KVER' = '4.4.189' ]; then
+    mkdir -p /lib/modules/$KVER/kernel/drivers/usb/gadget/function
+    cp '$FILES_DIR/usb_f_fs.ko' '/lib/modules/$KVER/kernel/drivers/usb/gadget/function/usb_f_fs.ko'
+    chown root:root '/lib/modules/$KVER/kernel/drivers/usb/gadget/function/usb_f_fs.ko'
+    chmod 644 '/lib/modules/$KVER/kernel/drivers/usb/gadget/function/usb_f_fs.ko'
+    /sbin/depmod -a
+elif ! grep -q functionfs /proc/filesystems 2>/dev/null; then
+    echo 'WARNING: Kernel $KVER is not 4.4.189 and functionfs is not built-in.'
+fi
 
 cp '$FILES_DIR/umtprd' '/usr/local/bin/umtprd'
 cp '$FILES_DIR/usb-composite.sh' '/usr/local/bin/usb-composite.sh'
@@ -193,7 +193,6 @@ cp '$FILES_DIR/usb-composite.service' '/etc/systemd/system/usb-composite.service
 chown root:root /etc/systemd/system/usb-composite.service
 chmod 644 /etc/systemd/system/usb-composite.service
 
-/sbin/depmod -a
 systemctl daemon-reload
 systemctl enable usb-composite.service
 "
